@@ -79,7 +79,7 @@ class FetcherCacheTest extends TestCase
         FetcherCache::Setup('tests/cache', 'tests/MySqlFetchers', 'Tests\\MySqlFetchers');
         FetcherCache::CacheFetchers();
 
-        $this->assertFileNotExists('tests/cache/fetcher-cache.json.tmp');
+        $this->assertFileDoesNotExist('tests/cache/fetcher-cache.json.tmp');
 
         $decoded = json_decode(file_get_contents('tests/cache/fetcher-cache.json'), true);
         $this->assertArrayHasKey('graphs', $decoded);
@@ -164,7 +164,6 @@ class FetcherCacheTest extends TestCase
         // Long-lived worker end state: expand every graph, not just one. Only fetcher 0
         // is a real class, so point clones at the other ids via reflection.
         $fetcherId = new \ReflectionProperty(FetcherCache::class, 'fetcherId');
-        $fetcherId->setAccessible(true);
         for ($f = 1; $f < 286; $f++) {
             $clone = clone $instance;
             $fetcherId->setValue($clone, $f);

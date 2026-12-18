@@ -45,21 +45,41 @@ abstract class MySqlFetcher extends BaseFetcher
 
     protected static function resolveConnection(): PDO
     {
-        if (static::$connection !== null) {
-            try {
-                static::$connection->query('SELECT 1');
-                return static::$connection;
-            } catch (\Throwable) {
-                static::$connection = null;
+        if (static::$connection === null && static::$connectionFactory !== null) {
+            static::$connection = (static::$connectionFactory)();
+        }
+
+        return static::$connection ?? throw new Exception('Connection not set');
+    }
+
+    private const LOST_CONNECTION_MESSAGES = [
+        'server has gone away',
+        'Lost connection',
+        'Error while sending',
+        'Packets out of order',
+        'Broken pipe',
+        'Connection reset by peer',
+        'Connection timed out',
+        'Connection refused',
+        'SSL connection has been closed unexpectedly',
+        'decryption failed or bad record mac',
+    ];
+
+    private static function causedByLostConnection(\Throwable $e): bool
+    {
+        foreach (self::LOST_CONNECTION_MESSAGES as $message) {
+            if (str_contains($e->getMessage(), $message)) {
+                return true;
             }
         }
+        return false;
+    }
 
-        if (static::$connectionFactory !== null) {
-            static::$connection = (static::$connectionFactory)();
-            return static::$connection;
-        }
-
-        throw new Exception('Connection not set');
+    private function runStatement(PDO $connection): array
+    {
+        $stmt = $connection->prepare($this->queryString);
+        $stmt->execute($this->queryValues);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private static array $queryTemplateCache = [];
@@ -221,13 +241,18 @@ abstract class MySqlFetcher extends BaseFetcher
 
         try
         {
-            $start = microtime(true); // Start timing
-
             $connection = static::resolveConnection();
-            $stmt = $connection->prepare($this->queryString);
-            $stmt->execute($this->queryValues);
+            $start = microtime(true);
 
-            $list = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            try {
+                $list = $this->runStatement($connection);
+            } catch (\Throwable $e) {
+                if (static::$connectionFactory === null || $connection->inTransaction() || !static::causedByLostConnection($e)) {
+                    throw $e;
+                }
+                static::$connection = null;
+                $list = $this->runStatement(static::resolveConnection());
+            }
 
             $time = (microtime(true) - $start) * 1000;
             if (static::$postExecutionCallback !== null) {

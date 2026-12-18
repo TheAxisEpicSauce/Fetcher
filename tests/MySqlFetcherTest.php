@@ -25,6 +25,7 @@ class MySqlFetcherTest extends TestCase
 
     protected function setUp(): void
     {
+        FetcherCache::Setup('tests/cache', 'tests/MySqlFetchers', 'Tests\\MySqlFetchers');
         FetcherCache::CacheFetchers();
 
         MySqlFetcher::setConnection(MysqlDbHelper::client());
